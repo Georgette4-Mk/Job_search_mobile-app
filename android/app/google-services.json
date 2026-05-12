@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "246877341180",
+    "project_id": "job-search-eebda",
+    "storage_bucket": "job-search-eebda.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:246877341180:android:4b8bd7cbcc7c7d9cd51e79",
+        "android_client_info": {
+          "package_name": "com.android.application"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "246877341180-0h2kqiaqt6pi1f9aqk0luib4nhq687dn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCW7UUYHOEJtxgRgkAeXQ-YABrhko7iDVY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "246877341180-0h2kqiaqt6pi1f9aqk0luib4nhq687dn.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
