@@ -1,12 +1,73 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'screens/landing_page.dart';
 import 'screens/login_screen.dart';
+import 'services/auth_service.dart';
+import 'services/notification_service.dart';
+
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp();
+  final userId = AuthService().userId ?? AuthService().currentUser?.uid ?? '';
+  if (userId.isNotEmpty) {
+    await NotificationService().addNotification(
+      userId: userId,
+      title: message.notification?.title ?? 'New update',
+      body: message.notification?.body ?? 'You have a new notification',
+      type: 'push',
+    );
+  }
+}
+
+Future<void> initializeFirebaseMessaging() async {
+  try {
+    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+
+    final messaging = FirebaseMessaging.instance;
+    final settings = await messaging.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    if (settings.authorizationStatus == AuthorizationStatus.authorized) {
+      final token = await messaging.getToken();
+      debugPrint('FCM token: $token');
+    }
+
+    FirebaseMessaging.onMessage.listen((message) {
+      final notification = message.notification;
+      if (notification != null) {
+        final userId = AuthService().userId ?? AuthService().currentUser?.uid ?? '';
+        if (userId.isNotEmpty) {
+          NotificationService().addNotification(
+            userId: userId,
+            title: notification.title ?? 'New update',
+            body: notification.body ?? 'You have a new notification',
+            type: 'push',
+          );
+        }
+      }
+    });
+  } catch (error, stackTrace) {
+    debugPrint('Firebase messaging setup skipped: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+
+  // Initialize auth service
+  final authService = AuthService();
+  await authService.initializeUser();
+
+  unawaited(initializeFirebaseMessaging());
+
   runApp(const MyApp());
 }
 
@@ -35,8 +96,37 @@ class AuthGate extends StatelessWidget {
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return Scaffold(
+            backgroundColor: const Color(0xFF3466E9),
+            body: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const CircleAvatar(
+                    radius: 48,
+                    backgroundImage: AssetImage("assets/logo.png"),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    "Job Search",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 30),
+                  const SizedBox(
+                    width: 50,
+                    height: 50,
+                    child: CircularProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      strokeWidth: 3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           );
         }
 

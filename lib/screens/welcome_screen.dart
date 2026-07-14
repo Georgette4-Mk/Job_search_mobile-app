@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'login_screen.dart'; // make sure this exists
+import 'login_screen.dart';
+import 'signup_screen.dart';
 
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
@@ -32,7 +33,7 @@ class WelcomeScreen extends StatelessWidget {
               Expanded(
                 flex: 5,
                 child: Image.asset(
-                  "assets/images/welcome.png", // your image path
+                  "assets/images/welcome.png",
                   fit: BoxFit.contain,
                 ),
               ),
@@ -54,17 +55,17 @@ class WelcomeScreen extends StatelessWidget {
 
               // SUBTEXT
               const Text(
-                "SignUp As\n*Employer  *Employee",
+                "Choose your role to get started",
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white70,
-                  fontSize: 18,
+                  fontSize: 16,
                 ),
               ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 30),
 
-              // BUTTON
+              // EMPLOYEE BUTTON
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
@@ -79,17 +80,85 @@ class WelcomeScreen extends StatelessWidget {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => const LoginScreen(),
+                        builder: (_) => const SignupScreen(userType: 'employee'),
                       ),
                     );
                   },
                   child: const Text(
-                    "START BROWSING",
+                    "CONTINUE AS EMPLOYEE",
                     style: TextStyle(
                       color: Color(0xFF2D5BE3),
                       fontWeight: FontWeight.bold,
-                      fontSize: 16,
+                      fontSize: 15,
                       letterSpacing: 1,
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              // EMPLOYER BUTTON
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                  ),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const SignupScreen(userType: 'employer'),
+                      ),
+                    );
+                  },
+                  child: const Text(
+                    "CONTINUE AS EMPLOYER",
+                    style: TextStyle(
+                      color: Color(0xFF2D5BE3),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              // LOGIN BUTTON
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: Colors.white, width: 2),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const LoginScreen(),
+                    ),
+                  );
+                },
+                child: const SizedBox(
+                  width: double.infinity,
+                  child: Center(
+                    child: Text(
+                      "LOGIN",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        letterSpacing: 1,
+                      ),
                     ),
                   ),
                 ),

@@ -9,7 +9,7 @@
       "client_info": {
         "mobilesdk_app_id": "1:246877341180:android:4b8bd7cbcc7c7d9cd51e79",
         "android_client_info": {
-          "package_name": "com.android.application"
+          "package_name": "com.example.flutter_job_search_app"
         }
       },
       "oauth_client": [

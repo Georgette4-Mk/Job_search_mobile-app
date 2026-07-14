@@ -3,9 +3,14 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
+import '../services/auth_service.dart';
+import '../services/api_config.dart';
+import 'landing_page.dart';
 
 class SignupScreen extends StatefulWidget {
-  const SignupScreen({super.key});
+  final String userType; // 'employee' or 'employer'
+
+  const SignupScreen({super.key, required this.userType});
 
   @override
   State<SignupScreen> createState() => _SignupScreenState();
@@ -23,6 +28,21 @@ class _SignupScreenState extends State<SignupScreen> {
   final Color lightBg = const Color(0xFFEDEEFE);
 
   bool isLoading = false;
+  bool _passwordVisible = false;
+
+  Future<void> _syncUserWithBackend(String uid, String email) async {
+    try {
+      await http.post(
+        Uri.parse("${ApiConfig.baseUrl}/firebase-login/"),
+        body: {
+          "uid": uid,
+          "email": email,
+        },
+      ).timeout(const Duration(seconds: 8));
+    } catch (error) {
+      debugPrint('Backend sync skipped during signup: $error');
+    }
+  }
 
   Future<void> signup() async {
     final fullName = nameController.text.trim();
@@ -50,23 +70,24 @@ class _SignupScreenState extends State<SignupScreen> {
       if (user != null) {
         String uid = user.uid;
 
-        await http.post(
-          Uri.parse("http://10.0.2.2:8000/api/firebase-login/"),
-          body: {
-            "uid": uid,
-            "email": email,
-          },
-        );
+        await _syncUserWithBackend(uid, email);
 
-        await http.post(
-          Uri.parse("http://10.0.2.2:8000/api/register-profile/"),
-          body: {
-            "uid": uid,
-            "full_name": fullName,
-            "phone": phone,
-            "location": location,
-          },
-        );
+        try {
+          await http.post(
+            Uri.parse("${ApiConfig.baseUrl}/register-profile/"),
+            body: {
+              "uid": uid,
+              "full_name": fullName,
+              "phone": phone,
+              "location": location,
+              "user_type": widget.userType,
+            },
+          ).timeout(const Duration(seconds: 8));
+        } catch (error) {
+          debugPrint('Profile sync skipped during signup: $error');
+        }
+
+        await AuthService().initializeUser();
 
         await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
           'fullName': fullName,
@@ -74,6 +95,7 @@ class _SignupScreenState extends State<SignupScreen> {
           'email': email,
           'phone': phone,
           'location': location,
+          'userType': widget.userType,
           'createdAt': FieldValue.serverTimestamp(),
         });
 
@@ -84,7 +106,12 @@ class _SignupScreenState extends State<SignupScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Signup successful')),
       );
-      Navigator.pop(context);
+
+      // Navigate to the main landing page so the user can access the full flow
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const LandingPage()),
+      );
     } on FirebaseAuthException catch (e) {
       final message = e.code == 'email-already-in-use'
           ? 'This email is already in use.'
@@ -128,25 +155,16 @@ class _SignupScreenState extends State<SignupScreen> {
       String uid = user.user!.uid;
       String email = user.user!.email ?? googleUser.email;
 
-      final response = await http.post(
-        Uri.parse("http://10.0.2.2:8000/api/firebase-login/"),
-        body: {
-          "uid": uid,
-          "email": email,
-        },
-      );
+      await _syncUserWithBackend(uid, email);
+      await AuthService().initializeUser();
 
       if (!mounted) return;
-      if (response.statusCode == 200) {
-        Navigator.pop(context);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Signup failed')),
-        );
-      }
+      final localContext = context;
+      Navigator.pop(localContext);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      final localContext = context;
+      ScaffoldMessenger.of(localContext).showSnackBar(
         SnackBar(content: Text('Google signup error: $e')),
       );
     } finally {
@@ -159,12 +177,13 @@ class _SignupScreenState extends State<SignupScreen> {
     TextEditingController controller, {
     bool obscure = false,
     TextInputType keyboardType = TextInputType.text,
+    bool isPasswordField = false,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: TextField(
         controller: controller,
-        obscureText: obscure,
+        obscureText: isPasswordField ? !_passwordVisible : obscure,
         keyboardType: keyboardType,
         style: TextStyle(color: primaryBlue, fontSize: 13),
         decoration: InputDecoration(
@@ -173,6 +192,19 @@ class _SignupScreenState extends State<SignupScreen> {
           enabledBorder: UnderlineInputBorder(
             borderSide: BorderSide(color: primaryBlue),
           ),
+          suffixIcon: isPasswordField
+              ? IconButton(
+                  icon: Icon(
+                    _passwordVisible ? Icons.visibility : Icons.visibility_off,
+                    color: primaryBlue,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _passwordVisible = !_passwordVisible;
+                    });
+                  },
+                )
+              : null,
         ),
       ),
     );
@@ -180,6 +212,8 @@ class _SignupScreenState extends State<SignupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    String userTypeDisplay = widget.userType == 'employee' ? 'Employee' : 'Employer';
+    
     return Scaffold(
       backgroundColor: primaryBlue,
       body: SafeArea(
@@ -191,13 +225,26 @@ class _SignupScreenState extends State<SignupScreen> {
               backgroundImage: AssetImage("assets/logo.png"),
             ),
             const SizedBox(height: 8),
-            const Text(
-              "Sign up",
-              style: TextStyle(
-                fontSize: 24,
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-              ),
+            Column(
+              children: [
+                const Text(
+                  "Sign up",
+                  style: TextStyle(
+                    fontSize: 24,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  "as $userTypeDisplay",
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: Colors.white70,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             Expanded(
@@ -222,7 +269,7 @@ class _SignupScreenState extends State<SignupScreen> {
                     buildTextField(
                       'Password',
                       passwordController,
-                      obscure: true,
+                      isPasswordField: true,
                     ),
                     buildTextField(
                       'Phone Number',

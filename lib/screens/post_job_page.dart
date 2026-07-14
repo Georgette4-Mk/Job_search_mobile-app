@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-
-String? token;
+import '../services/job_service.dart';
+import '../services/notification_service.dart';
+import '../services/auth_service.dart';
 
 class PostJobPage extends StatefulWidget {
   const PostJobPage({super.key});
@@ -17,38 +17,97 @@ class _PostJobPageState extends State<PostJobPage> {
   final TextEditingController companyController = TextEditingController();
   final TextEditingController phoneController = TextEditingController();
   final TextEditingController emailController = TextEditingController();
+  
+  final JobService _jobService = JobService();
+  final NotificationService _notificationService = NotificationService();
+  final AuthService _authService = AuthService();
+  bool _isLoading = false;
 
   Future<void> postJob() async {
-    final response = await http.post(
-      Uri.parse("http://10.0.2.2:8000/api/jobs/create/"),
-      headers: {
-        "Authorization": "Bearer $token",
-      },
-      body: {
-        "title": titleController.text,
-        "description": descController.text,
-        "location": locationController.text,
-        "employer": "1", // replace with logged-in user ID
-      },
-    );
-
-    if (response.statusCode == 200) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Job Posted Successfully")),
-      );
-      titleController.clear();
-      descController.clear();
-      locationController.clear();
-      companyController.clear();
-      phoneController.clear();
-      emailController.clear();
-    } else {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Error posting job")),
-      );
+    // Validate inputs
+    if (titleController.text.isEmpty || 
+        descController.text.isEmpty || 
+        locationController.text.isEmpty) {
+      _showErrorDialog("Please fill in all required fields");
+      return;
     }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final result = await _jobService.postJob(
+        title: titleController.text.trim(),
+        description: descController.text.trim(),
+        location: locationController.text.trim(),
+        company: companyController.text.trim(),
+        phone: phoneController.text.trim(),
+        email: emailController.text.trim(),
+      );
+
+      if (!mounted) return;
+
+      if (result['success'] == true) {
+        await _notificationService.addNotification(
+          userId: _authService.userId ?? _authService.currentUser?.uid ?? '',
+          title: 'Job posted',
+          body: 'Your job "${titleController.text.trim()}" is now live for applicants.',
+          type: 'job',
+        );
+        _showSuccessDialog(result['message']);
+        // Clear form
+        titleController.clear();
+        descController.clear();
+        locationController.clear();
+        companyController.clear();
+        phoneController.clear();
+        emailController.clear();
+      } else {
+        _showErrorDialog(result['message'] ?? "Failed to post job");
+      }
+    } catch (e) {
+      if (mounted) {
+        _showErrorDialog("Error: $e");
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  void _showSuccessDialog(String message) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Success"),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              Navigator.pop(context); // Go back to landing page
+            },
+            child: const Text("OK"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showErrorDialog(String message) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Error"),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("OK"),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -69,25 +128,18 @@ class _PostJobPageState extends State<PostJobPage> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(20),
-
-          // ✅ Prevent overflow
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-
                 // 🔹 TOP ROW (PROFILE + BACK)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-
-                    // 👤 Profile Icon
                     const CircleAvatar(
                       radius: 25,
-                      backgroundImage: AssetImage('assets/profile.jpg'), // optional
+                      backgroundImage: AssetImage('assets/profile.jpg'),
                     ),
-
-                    // 🔙 BACK BUTTON
                     GestureDetector(
                       onTap: () {
                         Navigator.pop(context);
@@ -116,7 +168,6 @@ class _PostJobPageState extends State<PostJobPage> {
 
                 const SizedBox(height: 30),
 
-                // 🔹 TITLE
                 const Center(
                   child: Text(
                     "JOB POSTING",
@@ -140,34 +191,39 @@ class _PostJobPageState extends State<PostJobPage> {
                 _label("EMAIL:"),
                 _inputField(emailController),
 
-                _label("JOB TITLE:"),
+                _label("JOB TITLE: *"),
                 _inputField(titleController),
 
-                _label("JOB DESCRIPTION:"),
-                _inputField(descController),
+                _label("JOB DESCRIPTION: *"),
+                _inputField(descController, maxLines: 4),
 
-                _label("LOCATION:"),
+                _label("LOCATION: *"),
                 _inputField(locationController),
 
                 const SizedBox(height: 30),
 
-                // 🔹 EDIT & DELETE
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _actionButton("EDIT"),
-                    _actionButton("DELETE"),
-                  ],
-                ),
-
-                const SizedBox(height: 25),
-
-                // 🔹 POST BUTTON
+                // 🔹 POST BUTTON WITH LOADING STATE
                 Center(
-                  child: ElevatedButton(
-                    onPressed: postJob,
-                    child: const Text("POST"),
-                  ),
+                  child: _isLoading
+                      ? const CircularProgressIndicator(color: Colors.white)
+                      : ElevatedButton(
+                          onPressed: postJob,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 50,
+                              vertical: 15,
+                            ),
+                          ),
+                          child: const Text(
+                            "POST JOB",
+                            style: TextStyle(
+                              color: Color(0xFF2563EB),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
                 ),
 
                 const SizedBox(height: 30),
@@ -179,7 +235,6 @@ class _PostJobPageState extends State<PostJobPage> {
     );
   }
 
-  // 🔹 LABEL TEXT
   Widget _label(String text) {
     return Padding(
       padding: const EdgeInsets.only(top: 15, bottom: 5),
@@ -194,10 +249,11 @@ class _PostJobPageState extends State<PostJobPage> {
     );
   }
 
-  // 🔹 INPUT FIELD
-  Widget _inputField(TextEditingController controller) {
+  Widget _inputField(
+    TextEditingController controller, {
+    int maxLines = 1,
+  }) {
     return Container(
-      height: 50,
       decoration: BoxDecoration(
         color: Colors.grey[300],
         borderRadius: BorderRadius.circular(8),
@@ -205,30 +261,9 @@ class _PostJobPageState extends State<PostJobPage> {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: TextField(
         controller: controller,
+        maxLines: maxLines,
         decoration: const InputDecoration(
           border: InputBorder.none,
-        ),
-      ),
-    );
-  }
-
-  // 🔹 BUTTONS (EDIT / DELETE / POST)
-  Widget _actionButton(String text, {double width = 140}) {
-    return Container(
-      width: width,
-      height: 50,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Center(
-        child: Text(
-          text,
-          style: const TextStyle(
-            color: Color(0xFF2563EB),
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-          ),
         ),
       ),
     );

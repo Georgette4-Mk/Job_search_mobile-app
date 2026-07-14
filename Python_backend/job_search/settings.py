@@ -26,7 +26,8 @@ SECRET_KEY = 'django-insecure-^p%_w!j9h^0buz&51j#wpg9a)uiac6kniqn(%z(zb=2$6$_y14
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+# Development only — accepts requests from any host (including your phone's IP)
+ALLOWED_HOSTS = ['*']
 
 
 # Application definition
@@ -38,7 +39,8 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-'corsheaders',
+    'corsheaders',
+    'rest_framework',
     'api',
 ]
 
@@ -122,4 +124,19 @@ STATIC_URL = 'static/'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+
+# CORS Configuration - Allow Flutter web and development origins
+CORS_ALLOWED_ORIGINS = [
+    "http://localhost:3000",      # Flutter web development
+    "http://localhost:8000",      # Local Django dev
+    "http://127.0.0.1:3000",      # Alternative localhost
+    "http://127.0.0.1:8000",      # Alternative localhost
+    "http://10.0.2.2:3000",       # Android emulator
+    "http://10.0.2.2:8000",       # Android emulator
+]
+
+# Allow credentials in CORS requests
+CORS_ALLOW_CREDENTIALS = True
+
+# Allow all origins — development only
 CORS_ALLOW_ALL_ORIGINS = True

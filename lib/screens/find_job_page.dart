@@ -1,190 +1,385 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
+import '../services/job_service.dart';
+import 'job_details_page.dart';
+import 'portfolio_upload_page.dart';
 
 class FindJobPage extends StatefulWidget {
-  const FindJobPage({super.key});
+  final String? titleFilter;
+  final String? locationFilter;
+
+  const FindJobPage({super.key, this.titleFilter, this.locationFilter});
 
   @override
   State<FindJobPage> createState() => _FindJobPageState();
 }
 
 class _FindJobPageState extends State<FindJobPage> {
-  List appliedJobs = [];
-  List jobs = [];
+  final JobService _jobService = JobService();
+  List<Map<String, dynamic>> jobs = [];
+  List<int> appliedJobs = [];
+  bool _isLoading = true;
+  bool _isApplying = false;
+
+  String _getJobStatus(Map<String, dynamic> job, bool isApplied) {
+    final expiresSoon = job['is_expiring_soon'] == true;
+    final deadline = job['deadline']?.toString() ?? '';
+    final statusValue = (job['status'] ?? job['application_status'] ?? '').toString().toLowerCase();
+
+    if (isApplied) {
+      return 'Applied';
+    }
+
+    if (statusValue.contains('expired') || statusValue.contains('closed')) {
+      return 'Expired';
+    }
+
+    if (statusValue.contains('pending')) {
+      return 'Pending';
+    }
+
+    if (statusValue.contains('accepted')) {
+      return 'Accepted';
+    }
+
+    if (statusValue.contains('rejected')) {
+      return 'Rejected';
+    }
+
+    if (expiresSoon || deadline.isNotEmpty) {
+      return 'Open';
+    }
+
+    return 'Available';
+  }
+
+  Color _getStatusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'applied':
+        return Colors.green;
+      case 'expired':
+      case 'rejected':
+        return Colors.red;
+      case 'pending':
+      case 'accepted':
+        return Colors.orange;
+      default:
+        return Colors.blue;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    fetchAppliedJobs();
-    fetchMatchedJobs();
+    _loadJobs();
   }
 
-  Future<void> fetchAppliedJobs() async {
-    final res = await http.get(
-      Uri.parse("http://10.0.2.2:8000/api/my-applications/?artisan=1"),
-    );
+  int _parseJobId(dynamic id) {
+    if (id is int) return id;
+    if (id is String) return int.tryParse(id) ?? 0;
+    return 0;
+  }
 
-    if (res.statusCode == 200) {
+  Future<void> _loadJobs() async {
+    setState(() => _isLoading = true);
+
+    final title = widget.titleFilter;
+    final location = widget.locationFilter;
+    List<Map<String, dynamic>> jobList = [];
+
+    if ((title != null && title.isNotEmpty) ||
+        (location != null && location.isNotEmpty)) {
+      jobList = await _jobService.searchJobs(
+        title: title,
+        location: location,
+      );
+    } else {
+      jobList = await _jobService.fetchMatchedJobs();
+      if (jobList.isEmpty) {
+        jobList = await _jobService.fetchAvailableJobs();
+      }
+    }
+
+    final appliedList = await _jobService.fetchAppliedJobs();
+
+    if (mounted) {
       setState(() {
-        appliedJobs = jsonDecode(res.body);
+        jobs = jobList;
+        appliedJobs = appliedList;
+        _isLoading = false;
       });
     }
   }
 
-  Future<void> fetchMatchedJobs() async {
-    final response = await http.get(
-      Uri.parse("http://10.0.2.2:8000/api/match-jobs/?artisan=1"),
-    );
+  Future<void> _applyJob(int jobId) async {
+    setState(() => _isApplying = true);
+    try {
+      final result = await _jobService.applyJob(jobId);
 
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
+      if (!mounted) return;
 
-      setState(() {
-        jobs = data;
-      });
+      if (result['success'] == true) {
+        // Refresh applied jobs list
+        await _loadJobs();
+        _showSnackBar(result['message'] ?? "Application submitted", color: Colors.green);
+      } else {
+        _showSnackBar(result['message'] ?? "Failed to apply", color: Colors.red);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _showSnackBar("Error: $e", color: Colors.red);
+    } finally {
+      if (mounted) {
+        setState(() => _isApplying = false);
+      }
     }
   }
 
-  Future<void> applyJob(int jobId) async {
-    await http.post(
-      Uri.parse("http://10.0.2.2:8000/api/apply/"),
-      body: {
-        "job": jobId.toString(),
-        "artisan": "1",
-      },
+  void _showSnackBar(String message, {Color color = Colors.red}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: color,
+      ),
     );
-    await fetchAppliedJobs();
   }
 
-  Future fetchJobDetails(int id) async {
-    final res = await http.get(
-      Uri.parse("http://10.0.2.2:8000/api/jobs/$id/"),
-    );
-
-    if (res.statusCode == 200) {
-      return jsonDecode(res.body);
-    }
+  void _viewJobDetails(int jobId) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => JobDetailsPage(jobId: jobId),
+      ),
+    ).then((_) {
+      // Refresh the list when coming back from job details
+      _loadJobs();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("Find Jobs")),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(20),
-        itemCount: jobs.length,
-        itemBuilder: (context, index) {
-          final job = jobs[index];
-          final isApplied = appliedJobs.contains(job['id'] as int);
-
-          return GestureDetector(
-            onTap: () => _showJobDetails(job),
-            child: Card(
-              margin: const EdgeInsets.symmetric(vertical: 10),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                job['title'] as String,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 5),
-                              Text(job['location'] as String),
-                            ],
-                          ),
-                        ),
-                        if (isApplied)
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            color: Colors.green,
-                            child: const Text(
-                              "Applied",
-                              style: TextStyle(color: Colors.white),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        if (job['is_expiring_soon'] == true)
-                          Container(
-                            margin: const EdgeInsets.only(right: 8),
-                            padding: const EdgeInsets.all(6),
-                            color: Colors.orange,
-                            child: const Text(
-                              "Expires Soon",
-                              style: TextStyle(color: Colors.white, fontSize: 12),
-                            ),
-                          ),
-                        if (job['match_score'] != null)
-                          Text(
-                            "Match Score: ${job['match_score']}",
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.blue,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (!isApplied)
-                      ElevatedButton(
-                        onPressed: () => applyJob(job['id'] as int),
-                        child: const Text("Apply"),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _showJobDetails(Map job) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(job['title'] as String),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Location: ${job['location'] as String}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 10),
-              Text('Deadline: ${job['deadline']}'),
-              const SizedBox(height: 10),
-              Text(job['description'] as String? ?? 'No description'),
-            ],
-          ),
-        ),
+      appBar: AppBar(
+        title: const Text("Find Jobs"),
+        elevation: 0,
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+          IconButton(
+            icon: const Icon(Icons.upload_file),
+            tooltip: 'Upload Portfolio',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const PortfolioUploadPage(),
+                ),
+              );
+            },
           ),
         ],
       ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : jobs.isEmpty
+              ? const Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.work_off, size: 64, color: Colors.grey),
+                      SizedBox(height: 16),
+                      Text(
+                        "No jobs available",
+                        style: TextStyle(fontSize: 18, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _loadJobs,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: jobs.length,
+                    itemBuilder: (context, index) {
+                      final job = jobs[index];
+                      final jobId = _parseJobId(job['id']);
+                      final isApplied = jobId > 0 && appliedJobs.contains(jobId);
+                      final status = _getJobStatus(job, isApplied);
+
+                      return Card(
+                        margin: const EdgeInsets.symmetric(vertical: 8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Job Title and Applied Badge
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          job['title'] as String? ?? 'No Title',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.location_on,
+                                                size: 16, color: Colors.grey),
+                                            const SizedBox(width: 4),
+                                            Expanded(
+                                              child: Text(
+                                                job['location'] as String? ??
+                                                    'No Location',
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.grey,
+                                                  fontSize: 14,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _getStatusColor(status),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      status,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Match score and expiring soon badges
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  if (job['is_expiring_soon'] == true)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.orange,
+                                        borderRadius:
+                                            BorderRadius.circular(4),
+                                      ),
+                                      child: const Text(
+                                        "Expires Soon",
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ),
+                                  if (job['match_score'] != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.blue,
+                                        borderRadius:
+                                            BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        "Match: ${job['match_score']}%",
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey.shade700,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      'Status: $status',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Action buttons
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: () => _viewJobDetails(jobId),
+                                      child: const Text("View Details"),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  if (!isApplied)
+                                    Expanded(
+                                      child: ElevatedButton(
+                                        onPressed: _isApplying
+                                            ? null
+                                            : () => _applyJob(jobId),
+                                        child: _isApplying
+                                            ? const SizedBox(
+                                                height: 20,
+                                                width: 20,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                ),
+                                              )
+                                            : const Text("Apply"),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
     );
   }
 }

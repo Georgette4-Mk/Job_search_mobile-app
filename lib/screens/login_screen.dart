@@ -2,6 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
+import '../services/auth_service.dart';
+import '../services/api_config.dart';
 import 'landing_page.dart';
 import 'signup_screen.dart';
 
@@ -20,6 +22,21 @@ class _LoginScreenState extends State<LoginScreen> {
   final Color lightBg = const Color(0xFFEDEEFE);
 
   bool isLoading = false;
+  bool _passwordVisible = false;
+
+  Future<void> _syncUserWithBackend(String uid, String email) async {
+    try {
+      await http.post(
+        Uri.parse("${ApiConfig.baseUrl}/firebase-login/"),
+        body: {
+          "uid": uid,
+          "email": email,
+        },
+      ).timeout(const Duration(seconds: 8));
+    } catch (error) {
+      debugPrint('Backend sync skipped during login: $error');
+    }
+  }
 
   Future<void> login() async {
     try {
@@ -32,28 +49,19 @@ class _LoginScreenState extends State<LoginScreen> {
 
       String uid = user.user!.uid;
 
-      final response = await http.post(
-        Uri.parse("http://10.0.2.2:8000/api/firebase-login/"),
-        body: {
-          "uid": uid,
-          "email": emailController.text,
-        },
-      );
+      await _syncUserWithBackend(uid, emailController.text.trim());
+      await AuthService().initializeUser();
 
       if (!mounted) return;
-      if (response.statusCode == 200) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const LandingPage()),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Login failed')),
-        );
-      }
+      final localContext = context;
+      Navigator.pushReplacement(
+        localContext,
+        MaterialPageRoute(builder: (_) => const LandingPage()),
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      final localContext = context;
+      ScaffoldMessenger.of(localContext).showSnackBar(
         SnackBar(content: Text('Login error: $e')),
       );
     } finally {
@@ -83,28 +91,19 @@ class _LoginScreenState extends State<LoginScreen> {
       String uid = user.user!.uid;
       String email = user.user!.email ?? googleUser.email;
 
-      final response = await http.post(
-        Uri.parse("http://10.0.2.2:8000/api/firebase-login/"),
-        body: {
-          "uid": uid,
-          "email": email,
-        },
-      );
+      await _syncUserWithBackend(uid, email);
+      await AuthService().initializeUser();
 
       if (!mounted) return;
-      if (response.statusCode == 200) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const LandingPage()),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Login failed')),
-        );
-      }
+      final localContext = context;
+      Navigator.pushReplacement(
+        localContext,
+        MaterialPageRoute(builder: (_) => const LandingPage()),
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      final localContext = context;
+      ScaffoldMessenger.of(localContext).showSnackBar(
         SnackBar(content: Text('Google login error: $e')),
       );
     } finally {
@@ -117,12 +116,13 @@ class _LoginScreenState extends State<LoginScreen> {
     TextEditingController controller, {
     bool obscure = false,
     TextInputType keyboardType = TextInputType.text,
+    bool isPasswordField = false,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: TextField(
         controller: controller,
-        obscureText: obscure,
+        obscureText: isPasswordField ? !_passwordVisible : obscure,
         keyboardType: keyboardType,
         style: TextStyle(
           color: primaryBlue,
@@ -137,8 +137,77 @@ class _LoginScreenState extends State<LoginScreen> {
             fontSize: 14,
             fontWeight: FontWeight.bold,
           ),
+          suffixIcon: isPasswordField
+              ? IconButton(
+                  icon: Icon(
+                    _passwordVisible ? Icons.visibility : Icons.visibility_off,
+                    color: primaryBlue,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _passwordVisible = !_passwordVisible;
+                    });
+                  },
+                )
+              : null,
         ),
       ),
+    );
+  }
+
+  void _showRoleSelectionDialog() {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text(
+            'Sign Up As',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF3466E9),
+            ),
+          ),
+          content: const Text('Choose your role to continue'),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const SignupScreen(userType: 'employee'),
+                  ),
+                );
+              },
+              child: Text(
+                'Employee',
+                style: TextStyle(
+                  color: primaryBlue,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const SignupScreen(userType: 'employer'),
+                  ),
+                );
+              },
+              child: Text(
+                'Employer',
+                style: TextStyle(
+                  color: primaryBlue,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -183,7 +252,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       buildTextField(
                         'Password',
                         passwordController,
-                        obscure: true,
+                        isPasswordField: true,
                       ),
                       const SizedBox(height: 12),
                       GestureDetector(
@@ -277,12 +346,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 8),
                 GestureDetector(
                   onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const SignupScreen(),
-                      ),
-                    );
+                    _showRoleSelectionDialog();
                   },
                   child: Container(
                     width: double.infinity,
