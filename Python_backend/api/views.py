@@ -1,272 +1,323 @@
-from datetime import timedelta
-
-from django.contrib.auth.models import User
-from django.shortcuts import get_object_or_404
-from django.utils import timezone
-from rest_framework.decorators import api_view
-from rest_framework.parsers import MultiPartParser, FormParser
+﻿from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.views import APIView
+from rest_framework.parsers import MultiPartParser, FormParser
+from django.http import JsonResponse
+from django.utils import timezone
+from django.contrib.auth.models import User
+from datetime import datetime, timedelta
+from .models import Portfolio, Application, Job, Artisan, Employer
+from .serializers import PortfolioSerializer
 
-from .models import Job, JobApplication, Portfolio
 
-
-@api_view(['GET'])
 def test_view(request):
-    """Test endpoint to verify backend is running"""
-    return Response({'status': 'ok', 'message': 'Backend is working!'})
-
-
-class UploadPortfolioView(APIView):
-    parser_classes = (MultiPartParser, FormParser)
-
-    def post(self, request):
-        title = request.data.get('title')
-        image_url = request.data.get('imageUrl')
-        proof_url = request.data.get('proofUrl')
-        user_id = request.data.get('artisan') or request.data.get('user')
-
-        if not title or not image_url or not proof_url or not user_id:
-            return Response({'success': False, 'message': 'Missing required portfolio fields'}, status=400)
-
-        try:
-            user = User.objects.get(pk=user_id)
-        except User.DoesNotExist:
-            return Response({'success': False, 'message': 'User not found'}, status=404)
-
-        Portfolio.objects.create(
-            user=user,
-            title=title,
-            description=f"Final image: {image_url}\nProof image: {proof_url}",
-            file="",
-        )
-
-        return Response({'success': True, 'message': 'Portfolio uploaded successfully'})
-
-
-class PortfolioListView(APIView):
-    def get(self, request):
-        user_id = request.GET.get('artisan') or request.GET.get('user')
-        portfolios = Portfolio.objects.all()
-        if user_id:
-            portfolios = portfolios.filter(user_id=user_id)
-
-        return Response([
-            {
-                'id': item.id,
-                'title': item.title,
-                'description': item.description,
-                'user_id': item.user_id,
-            }
-            for item in portfolios
-        ])
-
-
-class ApplyJobView(APIView):
-    def post(self, request):
-        job_id = request.data.get('job')
-        artisan_id = request.data.get('artisan')
-
-        if not job_id or not artisan_id:
-            return Response({'success': False, 'message': 'Missing job or artisan id'}, status=400)
-
-        job = get_object_or_404(Job, pk=job_id)
-        user = get_object_or_404(User, pk=artisan_id)
-
-        application, created = JobApplication.objects.get_or_create(
-            job=job,
-            applicant=user,
-            defaults={
-                'status': 'APPLIED',
-            },
-        )
-
-        if created:
-            return Response({'success': True, 'message': 'Application submitted successfully'})
-
-        return Response({'success': False, 'message': 'You have already applied for this job'})
-
-
-class UserApplicationsView(APIView):
-    def get(self, request):
-        artisan_id = request.GET.get('artisan') or request.GET.get('user')
-        if not artisan_id:
-            return Response({'success': False, 'message': 'Missing artisan id'}, status=400)
-
-        applications = JobApplication.objects.filter(applicant_id=artisan_id)
-        return Response([
-            {
-                'id': app.job_id,
-                'job_title': app.job.job_title,
-                'status': app.status,
-                'applied_at': app.applied_at.isoformat(),
-            }
-            for app in applications
-        ])
-
-
-class JobListView(APIView):
-    def get(self, request):
-        title = request.GET.get('title')
-        location = request.GET.get('location')
-        employer_id = request.GET.get('employer')
-
-        jobs = Job.objects.all()
-
-        if title:
-            jobs = jobs.filter(job_title__icontains=title)
-        if location:
-            jobs = jobs.filter(location__icontains=location)
-        if employer_id:
-            jobs = jobs.filter(employer_id=employer_id)
-
-        return Response([
-            {
-                'id': job.id,
-                'title': job.job_title,
-                'company': job.job_name,
-                'description': job.description,
-                'location': job.location,
-                'deadline': job.deadline.isoformat(),
-                'is_expiring_soon': (job.deadline - timezone.now().date()).days <= 2,
-                'posted_by': {
-                    'id': job.employer_id,
-                    'username': job.employer.username,
-                },
-            }
-            for job in jobs
-        ])
-
-
-class JobDetailView(APIView):
-    def get(self, request, job_id):
-        job = get_object_or_404(Job, pk=job_id)
-        applications = JobApplication.objects.filter(job=job)
-
-        return Response({
-            'id': job.id,
-            'title': job.job_title,
-            'company': job.job_name,
-            'description': job.description,
-            'location': job.location,
-            'deadline': job.deadline.isoformat(),
-            'is_expiring_soon': (job.deadline - timezone.now().date()).days <= 2,
-            'posted_by': {
-                'id': job.employer_id,
-                'username': job.employer.username,
-            },
-            'applications': [
-                {
-                    'id': app.id,
-                    'applicant_id': app.applicant_id,
-                    'applicant_username': app.applicant.username,
-                    'status': app.status,
-                    'applied_at': app.applied_at.isoformat(),
-                }
-                for app in applications
-            ],
-        })
-
-
-class MatchJobsView(APIView):
-    def get(self, request):
-        artisan_id = request.GET.get('artisan')
-        portfolios = Portfolio.objects.filter(user_id=artisan_id) if artisan_id else Portfolio.objects.none()
-        jobs = Job.objects.all()
-
-        if not portfolios.exists():
-            return Response([
-                {
-                    'id': job.id,
-                    'title': job.job_title,
-                    'company': job.job_name,
-                    'description': job.description,
-                    'location': job.location,
-                    'deadline': job.deadline.isoformat(),
-                    'is_expiring_soon': (job.deadline - timezone.now().date()).days <= 2,
-                }
-                for job in jobs
-            ])
-
-        matched_jobs = []
-
-        for job in jobs:
-            score = 0
-            for p in portfolios:
-                if p.title.lower() in job.job_title.lower():
-                    score += 2
-                if p.title.lower() in job.description.lower():
-                    score += 1
-            if score > 0:
-                matched_jobs.append({
-                    'id': job.id,
-                    'title': job.job_title,
-                    'company': job.job_name,
-                    'description': job.description,
-                    'location': job.location,
-                    'deadline': job.deadline.isoformat(),
-                    'is_expiring_soon': (job.deadline - timezone.now().date()).days <= 2,
-                    'match_score': score,
-                })
-
-        return Response(sorted(matched_jobs, key=lambda x: -x['match_score']))
+    return JsonResponse({'status': 'ok', 'message': 'Backend is working!'})
 
 
 class FirebaseLoginView(APIView):
     def post(self, request):
         uid = request.data.get('uid')
         email = request.data.get('email')
+        full_name = request.data.get('full_name', '')
 
-        if not uid or not email:
-            return Response({'success': False, 'message': 'Missing uid or email'}, status=400)
-
-        user, _ = User.objects.get_or_create(
+        user, created = User.objects.get_or_create(
             username=uid,
-            defaults={
-                'email': email,
-            },
+            defaults={"email": email, "username": uid, "first_name": full_name}
         )
 
+        try:
+            artisan = Artisan.objects.get(uid=uid)
+            return Response({
+                "user_id": artisan.id,
+                "user_type": "artisan",
+                "uid": uid,
+                "email": user.email,
+                "full_name": artisan.full_name
+            })
+        except Artisan.DoesNotExist:
+            pass
+
+        try:
+            employer = Employer.objects.get(user=user)
+            return Response({
+                "user_id": employer.id,
+                "user_type": "employer",
+                "uid": uid,
+                "email": user.email,
+                "full_name": employer.company_name
+            })
+        except Employer.DoesNotExist:
+            pass
+
         return Response({
-            'success': True,
-            'user_id': user.id,
-            'email': user.email,
+            "user_id": None,
+            "user_type": "pending",
+            "uid": uid,
+            "email": user.email,
+            "full_name": "",
+            "is_new": True
         })
 
 
 class RegisterProfileView(APIView):
     def post(self, request):
         uid = request.data.get('uid')
-        if not uid:
-            return Response({'success': False, 'message': 'Missing uid'}, status=400)
-
+        user_type = request.data.get('user_type')
+        
         try:
             user = User.objects.get(username=uid)
         except User.DoesNotExist:
-            return Response({'success': False, 'message': 'User not found'}, status=404)
+            return Response({"error": "User not found"}, status=404)
 
-        return Response({'success': True, 'message': 'Profile registered', 'user_id': user.id})
+        if user_type == 'artisan':
+            artisan, created = Artisan.objects.update_or_create(
+                uid=uid,
+                defaults={
+                    'user': user,
+                    'full_name': request.data.get('full_name', ''),
+                    'phone': request.data.get('phone', ''),
+                    'location': request.data.get('location', ''),
+                    'skills': request.data.get('skills', [])
+                }
+            )
+            return Response({
+                "message": "Artisan profile saved",
+                "user_id": artisan.id,
+                "user_type": "artisan"
+            })
+        
+        elif user_type == 'employer':
+            employer, created = Employer.objects.update_or_create(
+                user=user,
+                defaults={
+                    'company_name': request.data.get('company_name', ''),
+                    'phone': request.data.get('phone', '')
+                }
+            )
+            return Response({
+                "message": "Employer profile saved",
+                "user_id": employer.id,
+                "user_type": "employer"
+            })
+        
+        return Response({"error": "Invalid user_type"}, status=400)
+
+
+class JobListView(APIView):
+    def get(self, request):
+        jobs = Job.objects.filter(is_active=True)
+        data = []
+        for job in jobs:
+            data.append({
+                "id": job.id,
+                "title": job.title,
+                "description": job.description,
+                "location": job.location,
+                "company": job.company,
+                "deadline": job.deadline,
+                "is_expiring_soon": (job.deadline - timezone.now().date()).days <= 2,
+            })
+        return Response(data)
 
 
 class CreateJobView(APIView):
     def post(self, request):
-        employer_id = request.data.get('employer')
-        title = request.data.get('title')
-        description = request.data.get('description')
-        location = request.data.get('location')
-        company = request.data.get('company') or request.data.get('job_name') or 'Unknown'
+        try:
+            employer_id = request.data.get('employer') or request.data.get('employer_id')
+            employer = None
 
-        if not employer_id or not title or not description or not location:
-            return Response({'success': False, 'message': 'Missing required job fields'}, status=400)
+            if employer_id:
+                try:
+                    employer = Employer.objects.get(id=employer_id)
+                except Employer.DoesNotExist:
+                    employer = None
 
-        employer = get_object_or_404(User, pk=employer_id)
-        job = Job.objects.create(
-            employer=employer,
-            job_title=title,
-            job_name=company,
-            description=description,
-            location=location,
-            deadline=timezone.now().date() + timedelta(days=30),
-        )
+            if not employer and getattr(request.user, 'is_authenticated', False):
+                try:
+                    employer = request.user.employer_profile
+                except Employer.DoesNotExist:
+                    employer = None
 
-        return Response({'success': True, 'message': 'Job created', 'job_id': job.id})
+            if not employer:
+                uid = request.data.get('uid')
+                if uid:
+                    try:
+                        user = User.objects.get(username=uid)
+                    except User.DoesNotExist:
+                        user = None
+                    if user:
+                        employer, _ = Employer.objects.get_or_create(
+                            user=user,
+                            defaults={'company_name': request.data.get('company_name', 'Your Company')}
+                        )
+
+            if not employer:
+                return Response({
+                    "message": "You need an employer account to post jobs.",
+                    "success": False
+                }, status=400)
+
+            title = (request.data.get('title') or '').strip()
+            description = (request.data.get('description') or '').strip()
+            location = (request.data.get('location') or '').strip()
+            company = (request.data.get('company') or employer.company_name or '').strip()
+
+            if not title or not description or not location:
+                return Response({
+                    "message": "Title, description, and location are required.",
+                    "success": False
+                }, status=400)
+
+            skills_required = request.data.get('skills_required')
+            if isinstance(skills_required, str):
+                skills_required = [item.strip() for item in skills_required.split(',') if item.strip()]
+            elif skills_required is None:
+                skills_required = []
+
+            job = Job.objects.create(
+                employer=employer,
+                title=title,
+                description=description,
+                location=location,
+                company=company,
+                skills_required=skills_required,
+                deadline=datetime.now().date() + timedelta(days=30)
+            )
+            return Response({
+                "message": "Job created successfully",
+                "job_id": job.id,
+                "success": True,
+                "company": job.company,
+                "title": job.title
+            })
+        except Exception as e:
+            return Response({
+                "message": f"Error creating job: {str(e)}",
+                "success": False
+            }, status=400)
+
+
+class JobDetailView(APIView):
+    def get(self, request, job_id):
+        try:
+            job = Job.objects.get(id=job_id)
+            return Response({
+                "id": job.id,
+                "title": job.title,
+                "description": job.description,
+                "location": job.location,
+                "company": job.company,
+                "deadline": job.deadline,
+                "is_expiring_soon": (job.deadline - timezone.now().date()).days <= 2
+            })
+        except Job.DoesNotExist:
+            return Response({"error": "Job not found"}, status=404)
+
+
+class MatchJobsView(APIView):
+    def get(self, request):
+        artisan_id = request.GET.get('artisan')
+        if not artisan_id:
+            return Response({"error": "Artisan ID required"}, status=400)
+
+        try:
+            portfolios = Portfolio.objects.filter(artisan_id=artisan_id)
+            jobs = Job.objects.filter(is_active=True)
+            matched_jobs = []
+
+            for job in jobs:
+                score = 0
+                for p in portfolios:
+                    if p.title.lower() in job.title.lower():
+                        score += 2
+                    if p.title.lower() in job.description.lower():
+                        score += 1
+
+                if score > 0:
+                    matched_jobs.append({
+                        "id": job.id,
+                        "title": job.title,
+                        "description": job.description,
+                        "location": job.location,
+                        "company": job.company,
+                        "deadline": job.deadline,
+                        "is_expiring_soon": (job.deadline - timezone.now().date()).days <= 2,
+                        "match_score": score
+                    })
+
+            return Response(sorted(matched_jobs, key=lambda x: -x['match_score']))
+        except Exception as e:
+            return Response({"error": str(e)}, status=400)
+
+
+class UploadPortfolioView(APIView):
+    parser_classes = (MultiPartParser, FormParser)
+
+    def post(self, request):
+        try:
+            serializer = PortfolioSerializer(data=request.data)
+            if serializer.is_valid():
+                serializer.save()
+                return Response({
+                    "message": "Portfolio uploaded successfully",
+                    "success": True,
+                    "data": serializer.data
+                })
+            return Response({
+                "message": "Invalid data",
+                "success": False,
+                "errors": serializer.errors
+            }, status=400)
+        except Exception as e:
+            return Response({
+                "message": f"Error: {str(e)}",
+                "success": False
+            }, status=500)
+
+
+class PortfolioListView(APIView):
+    def get(self, request):
+        artisan_id = request.GET.get('artisan')
+        if artisan_id:
+            portfolios = Portfolio.objects.filter(artisan_id=artisan_id)
+        else:
+            portfolios = Portfolio.objects.all()
+        serializer = PortfolioSerializer(portfolios, many=True)
+        return Response(serializer.data)
+
+
+class ApplyJobView(APIView):
+    def post(self, request):
+        try:
+            application = Application.objects.create(
+                job_id=request.data.get('job'),
+                artisan_id=request.data.get('artisan'),
+                status='applied'
+            )
+            return Response({
+                "message": "Application submitted successfully",
+                "success": True,
+                "application_id": application.id
+            })
+        except Exception as e:
+            return Response({
+                "message": f"Error: {str(e)}",
+                "success": False
+            }, status=400)
+
+
+class UserApplicationsView(APIView):
+    def get(self, request):
+        artisan_id = request.GET.get('artisan')
+        if not artisan_id:
+            return Response({"error": "Artisan ID required"}, status=400)
+        
+        apps = Application.objects.filter(artisan_id=artisan_id)
+        data = []
+        for app in apps:
+            data.append({
+                "id": app.id,
+                "job_id": app.job_id,
+                "status": app.status,
+                "applied_at": app.applied_at
+            })
+        return Response(data)

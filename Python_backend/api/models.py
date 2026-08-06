@@ -1,78 +1,101 @@
-from django.db import models
+﻿from django.db import models
 from django.contrib.auth.models import User
 
-# Create your models here.
 
-class UserProfile(models.Model):
-    """Extended user profile for job search"""
-    user = models.OneToOneField(User, on_delete=models.CASCADE)
-    bio = models.TextField(blank=True)
-    skills = models.TextField(blank=True)  # JSON or comma-separated
-    profile_picture = models.ImageField(upload_to='profiles/', blank=True, null=True)
+# class User(AbstractUser):
+#     USER_TYPES = (
+#         ('artisan', 'Artisan'),
+#         ('employer', 'Employer'),
+#     )
+#     user_type = models.CharField(max_length=10, choices=USER_TYPES, default='artisan')
+#     phone = models.CharField(max_length=20, blank=True)
+#     location = models.CharField(max_length=255, blank=True)
+#     firebase_uid = models.CharField(max_length=128, unique=True, null=True, blank=True)
+#     skills = models.JSONField(default=list, blank=True)
+#     fcm_token = models.TextField(null=True, blank=True)
+#     created_at = models.DateTimeField(auto_now_add=True)
+#     
+#     def __str__(self):
+#         return self.username
+
+
+class Artisan(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='artisan_profile')
+    uid = models.CharField(max_length=128, unique=True)
+    full_name = models.CharField(max_length=255)
+    phone = models.CharField(max_length=20, blank=True)
+    location = models.CharField(max_length=255, blank=True)
+    skills = models.JSONField(default=list, blank=True)
+    rating = models.FloatField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
+    
     def __str__(self):
-        return f"{self.user.username}'s profile"
+        return self.full_name
+
+
+class Employer(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='employer_profile')
+    company_name = models.CharField(max_length=255)
+    phone = models.CharField(max_length=20, blank=True)
+    location = models.CharField(max_length=255, blank=True)
+    rating = models.FloatField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    def __str__(self):
+        return self.company_name
 
 
 class Job(models.Model):
-    """Job posting model"""
-    JOB_TYPE_CHOICES = [
-        ('FT', 'Full-Time'),
-        ('PT', 'Part-Time'),
-        ('CT', 'Contract'),
-        ('INT', 'Internship'),
-    ]
-    
-    job_title = models.CharField(max_length=200)
-    job_name = models.CharField(max_length=200)  # Company name
+    employer = models.ForeignKey(Employer, on_delete=models.CASCADE, related_name='jobs')
+    title = models.CharField(max_length=255)
     description = models.TextField()
-    location = models.CharField(max_length=200)
-    salary_min = models.IntegerField(null=True, blank=True)
-    salary_max = models.IntegerField(null=True, blank=True)
-    job_type = models.CharField(max_length=10, choices=JOB_TYPE_CHOICES, default='FT')
-    skills_required = models.TextField()  # JSON or comma-separated
-    posted_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='posted_jobs')
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    location = models.CharField(max_length=255)
+    company = models.CharField(max_length=255, blank=True)
+    skills_required = models.JSONField(default=list, blank=True)
+    salary_range = models.CharField(max_length=100, blank=True)
+    deadline = models.DateField()
     is_active = models.BooleanField(default=True)
-
-    def __str__(self):
-        return f"{self.job_title} at {self.job_name}"
-
-
-class JobApplication(models.Model):
-    """Job application model"""
-    STATUS_CHOICES = [
-        ('APPLIED', 'Applied'),
-        ('REVIEWED', 'Under Review'),
-        ('INTERVIEW', 'Interview'),
-        ('REJECTED', 'Rejected'),
-        ('ACCEPTED', 'Accepted'),
-    ]
+    created_at = models.DateTimeField(auto_now_add=True)
     
-    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name='applications')
-    applicant = models.ForeignKey(User, on_delete=models.CASCADE, related_name='job_applications')
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='APPLIED')
-    cover_letter = models.TextField(blank=True)
-    applied_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        unique_together = ('job', 'applicant')
-
     def __str__(self):
-        return f"{self.applicant.username} applied for {self.job.job_title}"
+        return self.title
 
 
 class Portfolio(models.Model):
-    """User portfolio/projects"""
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='portfolios')
-    title = models.CharField(max_length=200)
-    description = models.TextField()
-    file = models.FileField(upload_to='portfolios/', blank=True, null=True)
+    artisan = models.ForeignKey(Artisan, on_delete=models.CASCADE, related_name='portfolios')
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    image_url = models.URLField()
+    proof_url = models.URLField()
+    is_verified = models.BooleanField(default=False)
+    verification_status = models.CharField(
+        max_length=20,
+        choices=[
+            ('pending', 'Pending'),
+            ('verified', 'Verified'),
+            ('rejected', 'Rejected')
+        ],
+        default='pending'
+    )
     created_at = models.DateTimeField(auto_now_add=True)
-
+    
     def __str__(self):
-        return f"{self.user.username}'s {self.title}"
+        return self.title
+
+
+class Application(models.Model):
+    STATUS_CHOICES = (
+        ('applied', 'Applied'),
+        ('under_review', 'Under Review'),
+        ('accepted', 'Accepted'),
+        ('rejected', 'Rejected'),
+    )
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name='applications')
+    artisan = models.ForeignKey(Artisan, on_delete=models.CASCADE, related_name='applications')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='applied')
+    cover_letter = models.TextField(blank=True)
+    match_score = models.FloatField(default=0)
+    applied_at = models.DateTimeField(auto_now_add=True)
+    
+    def __str__(self):
+        return f"{self.artisan.full_name} - {self.job.title}"
