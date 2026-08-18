@@ -1,23 +1,7 @@
-﻿from django.db import models
+﻿# Python_backend/api/models.py
+
+from django.db import models
 from django.contrib.auth.models import User
-
-
-# class User(AbstractUser):
-#     USER_TYPES = (
-#         ('artisan', 'Artisan'),
-#         ('employer', 'Employer'),
-#     )
-#     user_type = models.CharField(max_length=10, choices=USER_TYPES, default='artisan')
-#     phone = models.CharField(max_length=20, blank=True)
-#     location = models.CharField(max_length=255, blank=True)
-#     firebase_uid = models.CharField(max_length=128, unique=True, null=True, blank=True)
-#     skills = models.JSONField(default=list, blank=True)
-#     fcm_token = models.TextField(null=True, blank=True)
-#     created_at = models.DateTimeField(auto_now_add=True)
-#     
-#     def __str__(self):
-#         return self.username
-
 
 class Artisan(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='artisan_profile')
@@ -35,6 +19,7 @@ class Artisan(models.Model):
 
 class Employer(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='employer_profile')
+    uid = models.CharField(max_length=128, unique=True)
     company_name = models.CharField(max_length=255)
     phone = models.CharField(max_length=20, blank=True)
     location = models.CharField(max_length=255, blank=True)
@@ -55,6 +40,12 @@ class Job(models.Model):
     salary_range = models.CharField(max_length=100, blank=True)
     deadline = models.DateField()
     is_active = models.BooleanField(default=True)
+    status = models.CharField(max_length=20, default='pending', choices=[
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected')
+    ])
+    is_approved = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     
     def __str__(self):
