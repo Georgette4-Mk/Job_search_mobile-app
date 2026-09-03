@@ -3,13 +3,20 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser
+from drf_yasg.utils import swagger_auto_schema
 from django.http import JsonResponse
 from django.utils import timezone
 from django.contrib.auth.models import User
 from django.contrib.auth.hashers import check_password
 from datetime import datetime, timedelta
-from .models import Portfolio, Application, Job, Artisan, Employer
-from .serializers import PortfolioSerializer
+import secrets
+from .models import Portfolio, Application, Job, Artisan, Employer, Notification, PasswordResetToken
+from .serializers import (
+    ApplicationCreateSerializer, ApplicationSerializer, ApplicationStatusSerializer,
+    ArtisanSerializer, EmployerSerializer, JobCreateSerializer, JobSerializer,
+    LoginRequestSerializer, PasswordResetConfirmSerializer, PasswordResetRequestSerializer,
+    PortfolioSerializer, RegisterRequestSerializer,
+)
 
 
 # ============================================================
@@ -23,6 +30,7 @@ def test_view(request):
 # DJANGO AUTH - LOGIN (Email/Password)
 # ============================================================
 class LoginView(APIView):
+    @swagger_auto_schema(request_body=LoginRequestSerializer, operation_summary='Log in with email and password')
     def post(self, request):
         email = request.data.get('email')
         password = request.data.get('password')
@@ -76,6 +84,7 @@ class LoginView(APIView):
 # DJANGO AUTH - REGISTER (Email/Password)
 # ============================================================
 class RegisterView(APIView):
+    @swagger_auto_schema(request_body=RegisterRequestSerializer, operation_summary='Register an artisan or employer')
     def post(self, request):
         full_name = request.data.get('full_name')
         email = request.data.get('email')
@@ -135,6 +144,37 @@ class RegisterView(APIView):
         except Exception as e:
             print(f"❌ Register error: {str(e)}")
             return Response({"message": str(e)}, status=400)
+
+
+class PasswordResetRequestView(APIView):
+    @swagger_auto_schema(request_body=PasswordResetRequestSerializer, operation_summary='Create a password reset token')
+    def post(self, request):
+        email = request.data.get('email', '').strip()
+        user = User.objects.filter(email=email).first()
+        if user:
+            token = secrets.token_urlsafe(48)
+            reset = PasswordResetToken.objects.create(
+                user=user, token=token, expires_at=timezone.now() + timedelta(hours=1)
+            )
+            reset_url = f'http://localhost:5500/index.html?token={reset.token}'
+            print(f'[Auth] Development password reset link for {email}: {reset_url}')
+        return Response({'message': 'If an account exists for that email, a reset link was generated.'})
+
+
+class PasswordResetConfirmView(APIView):
+    @swagger_auto_schema(request_body=PasswordResetConfirmSerializer, operation_summary='Reset a password with a valid token')
+    def post(self, request):
+        token = request.data.get('token')
+        new_password = request.data.get('new_password', '')
+        reset = PasswordResetToken.objects.select_related('user').filter(token=token).first()
+        if not reset or reset.expires_at < timezone.now():
+            return Response({'message': 'Invalid or expired reset token.'}, status=400)
+        if len(new_password) < 6:
+            return Response({'message': 'Password must be at least 6 characters.'}, status=400)
+        reset.user.set_password(new_password)
+        reset.user.save(update_fields=['password'])
+        reset.delete()
+        return Response({'message': 'Password reset successful.'})
 
 
 # ============================================================
@@ -253,6 +293,7 @@ class RegisterProfileView(APIView):
 # CREATE JOB
 # ============================================================
 class CreateJobView(APIView):
+    @swagger_auto_schema(request_body=JobCreateSerializer, operation_summary='Create a pending job')
     def post(self, request):
         employer_id = request.data.get('employer')
         print(f"[Jobs] Create request received for employer={employer_id}: {request.data}")
@@ -322,6 +363,7 @@ class CreateJobView(APIView):
 class UploadPortfolioView(APIView):
     parser_classes = (MultiPartParser, FormParser)
 
+    @swagger_auto_schema(request_body=PortfolioSerializer, responses={200: PortfolioSerializer}, operation_summary='Upload an artisan portfolio')
     def post(self, request):
         artisan_id = request.data.get('artisan_id')
         
@@ -358,6 +400,7 @@ class UploadPortfolioView(APIView):
 # PORTFOLIO LIST
 # ============================================================
 class PortfolioListView(APIView):
+    @swagger_auto_schema(responses={200: PortfolioSerializer(many=True)}, operation_summary='List portfolios')
     def get(self, request):
         artisan_id = request.GET.get('artisan')
         if artisan_id:
@@ -377,6 +420,16 @@ class PortfolioListView(APIView):
 # PORTFOLIO DETAIL (Delete)
 # ============================================================
 class PortfolioDetailView(APIView):
+    @swagger_auto_schema(responses={200: PortfolioSerializer}, operation_summary='Update portfolio verification')
+    def patch(self, request, pk):
+        portfolio = Portfolio.objects.filter(id=pk).first()
+        if not portfolio:
+            return Response({"error": "Portfolio not found"}, status=404)
+        portfolio.is_verified = request.data.get('is_verified', portfolio.is_verified)
+        portfolio.verification_status = request.data.get('verification_status', portfolio.verification_status)
+        portfolio.save(update_fields=['is_verified', 'verification_status'])
+        return Response(PortfolioSerializer(portfolio).data)
+
     def delete(self, request, pk):
         try:
             portfolio = Portfolio.objects.get(id=pk)
@@ -392,6 +445,7 @@ class PortfolioDetailView(APIView):
 # JOB LIST
 # ============================================================
 class JobListView(APIView):
+    @swagger_auto_schema(responses={200: JobSerializer(many=True)}, operation_summary='List approved jobs')
     def get(self, request):
         jobs = Job.objects.filter(is_active=True, status='approved', is_approved=True)
         print(f"[Jobs] Artisan list requested; returning {jobs.count()} approved active jobs")
@@ -433,6 +487,7 @@ def serialize_admin_job(job):
 
 class AdminJobListView(APIView):
     """List every job for the admin dashboard, including pending jobs."""
+    @swagger_auto_schema(responses={200: JobSerializer(many=True)}, operation_summary='List jobs for administration')
     def get(self, request):
         status = request.GET.get('status')
         jobs = Job.objects.select_related('employer').order_by('-created_at')
@@ -440,6 +495,23 @@ class AdminJobListView(APIView):
             jobs = jobs.filter(status=status)
         print(f"[Admin Jobs] List requested status={status or 'all'}; returning {jobs.count()} jobs")
         return Response([serialize_admin_job(job) for job in jobs])
+
+
+class AdminDashboardStatsView(APIView):
+    """Return live counts for the admin dashboard."""
+    @swagger_auto_schema(operation_summary='Get live admin dashboard counts')
+    def get(self, request):
+        today = timezone.now().date()
+        return Response({
+            'total_users': User.objects.count(),
+            'total_jobs': Job.objects.count(),
+            'pending_jobs': Job.objects.filter(status='pending', is_approved=False).count(),
+            'total_portfolios': Portfolio.objects.count(),
+            'total_applications': Application.objects.count(),
+            'new_users_today': User.objects.filter(date_joined__date=today).count(),
+            'new_jobs_today': Job.objects.filter(created_at__date=today).count(),
+            'new_portfolios_today': Portfolio.objects.filter(created_at__date=today).count(),
+        })
 
 
 class AdminJobDetailView(APIView):
@@ -478,6 +550,7 @@ class AdminJobDetailView(APIView):
 
 class PendingJobListView(AdminJobListView):
     """Compatibility endpoint for admin clients that request only pending jobs."""
+    @swagger_auto_schema(responses={200: JobSerializer(many=True)}, operation_summary='List pending jobs')
     def get(self, request):
         jobs = Job.objects.select_related('employer').filter(
             status='pending', is_approved=False
@@ -496,12 +569,18 @@ class ApproveJobView(AdminJobDetailView):
         job.is_approved = True
         job.is_active = True
         job.save(update_fields=['status', 'is_approved', 'is_active'])
+        Notification.objects.create(
+            recipient=job.employer.user,
+            message=f'Your job "{job.title}" has been approved and published.',
+            notification_type='job_approved',
+        )
         print(f"[Admin Jobs] Approved job id={job.id}")
         return Response(serialize_admin_job(job))
 
 
 class AdminUserListView(APIView):
     """Minimal user list used by the standalone admin dashboard."""
+    @swagger_auto_schema(responses={200: ArtisanSerializer(many=True)}, operation_summary='List platform users')
     def get(self, request):
         users = User.objects.order_by('-date_joined')
         data = []
@@ -532,6 +611,13 @@ class AdminUserDetailView(APIView):
         print(f"[Admin Users] Updated user id={user.id}, is_active={user.is_active}")
         return Response({'id': user.id, 'is_active': user.is_active})
 
+    def delete(self, request, user_id):
+        user = User.objects.filter(id=user_id).first()
+        if not user:
+            return Response({'message': 'User not found'}, status=404)
+        user.delete()
+        return Response(status=204)
+
 
 # ============================================================
 # JOB DETAIL
@@ -539,7 +625,7 @@ class AdminUserDetailView(APIView):
 class JobDetailView(APIView):
     def get(self, request, job_id):
         try:
-            job = Job.objects.get(id=job_id)
+            job = Job.objects.get(id=job_id, is_active=True, status='approved', is_approved=True)
             return Response({
                 "id": job.id,
                 "title": job.title,
@@ -596,17 +682,28 @@ class MatchJobsView(APIView):
 # APPLY JOB
 # ============================================================
 class ApplyJobView(APIView):
+    @swagger_auto_schema(request_body=ApplicationCreateSerializer, operation_summary='Apply to an approved job')
     def post(self, request):
         try:
+            job_id = request.data.get('job')
+            artisan_id = request.data.get('artisan')
+            if not Job.objects.filter(id=job_id, is_active=True, status='approved', is_approved=True).exists():
+                return Response({'message': 'This job is not available.'}, status=400)
+            if not Artisan.objects.filter(id=artisan_id).exists():
+                return Response({'message': 'A valid artisan profile is required.'}, status=400)
+            if Application.objects.filter(job_id=job_id, artisan_id=artisan_id).exists():
+                return Response({'message': 'You already applied for this job.'}, status=400)
             application = Application.objects.create(
-                job_id=request.data.get('job'),
-                artisan_id=request.data.get('artisan'),
-                status='applied'
+                job_id=job_id,
+                artisan_id=artisan_id,
+                status='applied',
+                cover_letter=request.data.get('cover_letter', ''),
             )
             return Response({
                 "message": "Application submitted successfully",
                 "success": True,
-                "application_id": application.id
+                "application_id": application.id,
+                "status": application.status,
             })
         except Exception as e:
             return Response({
@@ -619,6 +716,7 @@ class ApplyJobView(APIView):
 # USER APPLICATIONS
 # ============================================================
 class UserApplicationsView(APIView):
+    @swagger_auto_schema(operation_summary='List an artisan\'s applications')
     def get(self, request):
         artisan_id = request.GET.get('artisan')
         if not artisan_id:
@@ -634,3 +732,71 @@ class UserApplicationsView(APIView):
                 "applied_at": app.applied_at
             })
         return Response(data)
+
+
+class AdminApplicationListView(APIView):
+    @swagger_auto_schema(responses={200: ApplicationSerializer(many=True)}, operation_summary='List applications, optionally filtered by employer')
+    def get(self, request):
+        applications = Application.objects.select_related('artisan', 'job', 'artisan__user', 'job__employer')
+        employer_id = request.GET.get('employer')
+        if employer_id:
+            applications = applications.filter(job__employer_id=employer_id)
+        applications = applications.order_by('-applied_at')
+        return Response([{
+            'id': application.id,
+            'job_id': application.job_id,
+            'artisan_id': application.artisan_id,
+            'artisan_name': application.artisan.full_name,
+            'job_title': application.job.title,
+            'status': application.status,
+            'cover_letter': application.cover_letter,
+            'applied_at': application.applied_at,
+        } for application in applications])
+
+
+class AdminApplicationDetailView(APIView):
+    @swagger_auto_schema(request_body=ApplicationStatusSerializer, operation_summary='Update an application status')
+    def patch(self, request, application_id):
+        application = Application.objects.select_related('artisan', 'job').filter(id=application_id).first()
+        if not application:
+            return Response({'message': 'Application not found'}, status=404)
+        status = request.data.get('status')
+        if status not in dict(Application.STATUS_CHOICES):
+            return Response({'message': 'Invalid application status'}, status=400)
+        application.status = status
+        application.save(update_fields=['status'])
+        if status == 'accepted':
+            Notification.objects.create(
+                recipient=application.artisan.user,
+                message=f'Your application for "{application.job.title}" was approved.',
+                notification_type='application_approved',
+            )
+        return Response({'id': application.id, 'status': application.status})
+
+    def delete(self, request, application_id):
+        application = Application.objects.filter(id=application_id).first()
+        if not application:
+            return Response({'message': 'Application not found'}, status=404)
+        application.delete()
+        return Response(status=204)
+
+
+class NotificationListView(APIView):
+    @swagger_auto_schema(operation_summary='List notifications for a profile')
+    def get(self, request):
+        user_id = request.GET.get('user')
+        role = request.GET.get('role', 'artisan')
+        if not user_id:
+            return Response({'error': 'User ID required'}, status=400)
+        profile_model = Employer if role == 'employer' else Artisan
+        profile = profile_model.objects.filter(id=user_id).select_related('user').first()
+        if not profile:
+            return Response([])
+        notifications = Notification.objects.filter(recipient=profile.user)
+        return Response([{
+            'id': item.id,
+            'message': item.message,
+            'notification_type': item.notification_type,
+            'is_read': item.is_read,
+            'created_at': item.created_at,
+        } for item in notifications])
