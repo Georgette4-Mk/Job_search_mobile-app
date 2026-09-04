@@ -1,5 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'api_config.dart';
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
@@ -38,14 +41,28 @@ class NotificationService {
         .where('userId', isEqualTo: userId)
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) {
-              final data = doc.data();
-              return {
-                'id': doc.id,
-                ...data,
-                'createdAt': data['createdAt'],
-              };
-            }).toList());
+        .map(
+          (snapshot) => snapshot.docs.map((doc) {
+            final data = doc.data();
+            return {'id': doc.id, ...data, 'createdAt': data['createdAt']};
+          }).toList(),
+        );
+  }
+
+  Future<List<Map<String, dynamic>>> fetchBackendNotifications(
+    String userId, {
+    String? role,
+  }) async {
+    if (userId.isEmpty) return [];
+    final response = await http.get(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/notifications/?user=$userId${role == null ? '' : '&role=$role'}',
+      ),
+      headers: {'Content-Type': 'application/json'},
+    );
+    if (response.statusCode != 200) return [];
+    final data = jsonDecode(response.body);
+    return data is List ? data.whereType<Map<String, dynamic>>().toList() : [];
   }
 
   Future<void> markAllAsRead(String userId) async {

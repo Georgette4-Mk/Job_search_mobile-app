@@ -35,8 +35,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
           ),
         ],
       ),
-      body: StreamBuilder<List<Map<String, dynamic>>>(
-        stream: _notificationService.watchNotifications(userId),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _notificationService.fetchBackendNotifications(
+          userId,
+          role: _authService.userType,
+        ),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
@@ -63,11 +66,19 @@ class _NotificationsPageState extends State<NotificationsPage> {
               final item = notifications[index];
               return Card(
                 child: ListTile(
-                  leading: const Icon(Icons.notifications_active, color: Color(0xFF2563EB)),
-                  title: Text(item['title'] ?? 'New update'),
-                  subtitle: Text(item['body'] ?? 'New activity available now.'),
-                  trailing: item['isRead'] == true
-                      ? const Icon(Icons.check_circle_outline, color: Colors.green)
+                  leading: const Icon(
+                    Icons.notifications_active,
+                    color: Color(0xFF2563EB),
+                  ),
+                  title: Text(item['notification_type'] ?? 'New update'),
+                  subtitle: Text(
+                    item['message'] ?? 'New activity available now.',
+                  ),
+                  trailing: item['is_read'] == true
+                      ? const Icon(
+                          Icons.check_circle_outline,
+                          color: Colors.green,
+                        )
                       : const Icon(Icons.fiber_new, color: Colors.orange),
                 ),
               );

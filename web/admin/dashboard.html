@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#1E3A8A">
+    <title>Admin Dashboard - JobSearch</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+
+    <!-- ===== SIDEBAR ===== -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+            <i class="fas fa-shield-alt"></i>
+            <span>Admin</span>
+        </div>
+
+        <nav class="sidebar-nav">
+            <a href="#" class="nav-link active" data-page="dashboard">
+                <i class="fas fa-chart-pie"></i> <span>Dashboard</span>
+            </a>
+            <a href="#" class="nav-link" data-page="users">
+                <i class="fas fa-users"></i> <span>Users</span>
+                <span class="badge" id="user-count">0</span>
+            </a>
+            <a href="#" class="nav-link" data-page="jobs">
+                <i class="fas fa-briefcase"></i> <span>Jobs</span>
+                <span class="badge" id="job-count">0</span>
+            </a>
+            <a href="#" class="nav-link" data-page="pending-jobs">
+                <i class="fas fa-clock"></i> <span>Pending Jobs</span>
+                <span class="badge" id="pending-count">0</span>
+            </a>
+            <a href="#" class="nav-link" data-page="portfolios">
+                <i class="fas fa-images"></i> <span>Portfolios</span>
+                <span class="badge" id="portfolio-count">0</span>
+            </a>
+            <a href="#" class="nav-link" data-page="applications">
+                <i class="fas fa-file-alt"></i> <span>Applications</span>
+                <span class="badge" id="application-count">0</span>
+            </a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <a href="#" id="admin-logout" class="nav-link">
+                <i class="fas fa-sign-out-alt"></i> <span>Logout</span>
+            </a>
+        </div>
+    </aside>
+
+    <!-- ===== MAIN CONTENT ===== -->
+    <main class="main-content">
+        <!-- Header -->
+        <header class="admin-header">
+            <div class="header-left">
+                <button id="toggle-sidebar" class="toggle-btn">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <h1 id="page-title">Dashboard</h1>
+            </div>
+            <div class="header-right">
+                <span class="admin-badge">👑 Admin</span>
+                <span id="admin-name">Administrator</span>
+            </div>
+        </header>
+
+        <!-- Content -->
+        <div class="content-area">
+            
+            <!-- DASHBOARD -->
+            <div id="page-dashboard" class="page active">
+                <div class="welcome-banner">
+                    <div>
+                        <h2>👋 Welcome back, <span id="welcome-name">Admin</span>!</h2>
+                        <p>Here's what's happening on your platform today.</p>
+                    </div>
+                    <div class="welcome-date" id="current-date"></div>
+                </div>
+
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="fas fa-users"></i></div>
+                        <div>
+                            <h3 id="stat-users">0</h3>
+                            <p>Total Users</p>
+                            <small id="new-users-today">+0 today</small>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="fas fa-briefcase"></i></div>
+                        <div>
+                            <h3 id="stat-jobs">0</h3>
+                            <p>Total Jobs</p>
+                            <small id="new-jobs-today">+0 today</small>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="fas fa-clock"></i></div>
+                        <div>
+                            <h3 id="stat-pending">0</h3>
+                            <p>Pending Jobs</p>
+                            <small>Awaiting approval</small>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="fas fa-images"></i></div>
+                        <div>
+                            <h3 id="stat-portfolios">0</h3>
+                            <p>Portfolios</p>
+                            <small id="new-portfolios-today">+0 today</small>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="recent-section">
+                    <h3>📋 Recent Activity</h3>
+                    <div id="recent-activity">
+                        <p class="text-muted">Loading activity...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- USERS -->
+            <div id="page-users" class="page">
+                <div class="page-header">
+                    <h2>👤 Users</h2>
+                    <div class="search-box">
+                        <input type="text" id="user-search" placeholder="Search users...">
+                        <i class="fas fa-search"></i>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th>Status</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="users-table-body">
+                            <tr><td colspan="6" class="text-center">Loading users...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- JOBS -->
+            <div id="page-jobs" class="page">
+                <div class="page-header">
+                    <h2>📋 All Jobs</h2>
+                    <div class="search-box">
+                        <input type="text" id="job-search" placeholder="Search jobs...">
+                        <i class="fas fa-search"></i>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Title</th><th>Company</th><th>Location</th><th>Status</th><th>Posted</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="jobs-table-body">
+                            <tr><td colspan="6" class="text-center">Loading jobs...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- PENDING JOBS -->
+            <div id="page-pending-jobs" class="page">
+                <div class="page-header">
+                    <h2>⏳ Pending Jobs (Awaiting Approval)</h2>
+                    <span class="badge badge-pending" id="pending-badge">0 pending</span>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Title</th><th>Company</th><th>Posted By</th><th>Posted</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="pending-jobs-table-body">
+                            <tr><td colspan="5" class="text-center">Loading pending jobs...</td></tr>
+                        </tbody>
+                    </table>
+                    <div style="padding:12px 16px; background:#f0fdf4; border-radius:0 0 8px 8px; border-top:1px solid #d1fae5; font-size:13px; color:#065f46;">
+                        <i class="fas fa-info-circle"></i> 
+                        <strong>How it works:</strong> Jobs posted by employers appear here first. 
+                        <span style="color:#10b981;">Approve</span> to publish them publicly, or 
+                        <span style="color:#ef4444;">Reject</span> if they don't meet guidelines.
+                    </div>
+                </div>
+            </div>
+
+            <!-- PORTFOLIOS -->
+            <div id="page-portfolios" class="page">
+                <div class="page-header">
+                    <h2>🖼️ Portfolios</h2>
+                    <div class="search-box">
+                        <input type="text" id="portfolio-search" placeholder="Search portfolios...">
+                        <i class="fas fa-search"></i>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Title</th><th>Artisan</th><th>Status</th><th>Uploaded</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="portfolios-table-body">
+                            <tr><td colspan="5" class="text-center">Loading portfolios...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- APPLICATIONS -->
+            <div id="page-applications" class="page">
+                <div class="page-header">
+                    <h2>📄 Applications</h2>
+                    <div class="search-box">
+                        <input type="text" id="application-search" placeholder="Search applications...">
+                        <i class="fas fa-search"></i>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Artisan</th><th>Job</th><th>Status</th><th>Applied</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="applications-table-body">
+                            <tr><td colspan="5" class="text-center">Loading applications...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script src="js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Login - JobSearch</title>
+    <link rel="stylesheet" href="css/admin.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-logo">
+            <i class="fas fa-shield-alt"></i>
+            <h1>Admin Login</h1>
+            <p>JobSearch Administration Panel</p>
+        </div>
+        <div id="login-error" class="error-message"></div>
+        <form id="admin-login-form">
+            <div class="form-group">
+                <label>Email</label>
+                <input type="email" id="admin-email" placeholder="admin@jobsearch.com" required>
+            </div>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="admin-password" placeholder="Enter your password" required>
+            </div>
+            <button type="submit" class="btn-login">Login</button>
+        </form>
+        <div class="back-link">
+            <a href="../index.html"><i class="fas fa-arrow-left"></i> Back to main site</a>
+        </div>
+    </div>
+    <script src="js/admin.js"></script>
+</body>
+</html>

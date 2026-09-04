@@ -23,17 +23,20 @@ class _ApplicationsPageState extends State<ApplicationsPage> {
     setState(() => _isLoading = true);
 
     try {
-      final appliedIds = await _jobService.fetchAppliedJobs();
+      final applications = await _jobService.fetchApplications();
       final loadedApplications = <Map<String, dynamic>>[];
 
-      for (final id in appliedIds) {
-        final jobDetails = await _jobService.fetchJobDetails(id);
+      for (final application in applications) {
+        final jobId = application['job_id'];
+        final jobDetails = jobId is int
+            ? await _jobService.fetchJobDetails(jobId)
+            : null;
         if (jobDetails != null) {
           loadedApplications.add({
-            'id': id,
+            'id': application['id'],
             'title': jobDetails['title'] ?? 'Job',
             'location': jobDetails['location'] ?? 'Location not listed',
-            'status': 'Applied',
+            'status': application['status'] ?? 'applied',
             'description': jobDetails['description'] ?? 'No description',
           });
         }
@@ -68,45 +71,72 @@ class _ApplicationsPageState extends State<ApplicationsPage> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _applications.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'You have not applied to any jobs yet.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 16, color: Colors.grey),
-                    ),
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _loadApplications,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _applications.length,
-                    itemBuilder: (context, index) {
-                      final application = _applications[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        child: ListTile(
-                          title: Text(application['title'] ?? 'Job'),
-                          subtitle: Text(application['location'] ?? 'Location not listed'),
-                          trailing: Chip(
-                            label: Text(application['status'] ?? 'Applied'),
-                            backgroundColor: Colors.green.shade100,
-                            labelStyle: const TextStyle(color: Colors.green),
-                          ),
-                          onTap: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(application['description'] ?? 'Job details available soon.'),
-                              ),
-                            );
-                          },
-                        ),
-                      );
-                    },
-                  ),
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'You have not applied to any jobs yet.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 16, color: Colors.grey),
                 ),
+              ),
+            )
+          : RefreshIndicator(
+              onRefresh: _loadApplications,
+              child: ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: _applications.length,
+                itemBuilder: (context, index) {
+                  final application = _applications[index];
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: ListTile(
+                      title: Text(application['title'] ?? 'Job'),
+                      subtitle: Text(
+                        application['location'] ?? 'Location not listed',
+                      ),
+                      trailing: Chip(
+                        label: Text(_statusLabel(application['status'])),
+                        backgroundColor: _statusColor(
+                          application['status'],
+                        ).withAlpha(30),
+                        labelStyle: TextStyle(
+                          color: _statusColor(application['status']),
+                        ),
+                      ),
+                      onTap: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              application['description'] ??
+                                  'Job details available soon.',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
     );
+  }
+
+  String _statusLabel(dynamic status) {
+    final value = (status ?? 'applied').toString().replaceAll('_', ' ');
+    return value[0].toUpperCase() + value.substring(1);
+  }
+
+  Color _statusColor(dynamic status) {
+    switch (status) {
+      case 'accepted':
+        return Colors.green;
+      case 'rejected':
+        return Colors.red;
+      case 'under_review':
+        return Colors.orange;
+      default:
+        return Colors.blue;
+    }
   }
 }
